@@ -1,0 +1,25 @@
+# Model checkpoints / large artifacts
+*.pt
+*.pth
+*.ckpt
+*.npz
+*.hdf5
+*.h5
+
+# Training outputs
+runs/
+outputs/
+vis/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

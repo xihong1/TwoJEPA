@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TwoJEPA：可行性 · 不可行性分析</title>
+<style>
+  :root{
+    --bg:#0d1117; --panel:#161b22; --panel2:#1c2330; --ink:#e6edf3; --muted:#9da7b3;
+    --line:#30363d; --accent:#58a6ff; --good:#3fb950; --warn:#d29922; --bad:#f85149;
+    --purple:#bc8cff; --cyan:#39d2c0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:linear-gradient(180deg,#0b0e13,#0d1117 30%);color:var(--ink);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+    line-height:1.75;font-size:16px}
+  .wrap{max-width:1080px;margin:0 auto;padding:48px 24px 96px}
+  h1{font-size:34px;line-height:1.25;margin:0 0 8px;letter-spacing:.3px}
+  h2{font-size:24px;margin:52px 0 14px;padding-left:12px;border-left:4px solid var(--accent)}
+  h3{font-size:19px;margin:30px 0 10px;color:var(--cyan)}
+  h4{font-size:16px;margin:20px 0 6px;color:var(--purple)}
+  p{margin:10px 0}
+  .sub{color:var(--muted);font-size:15px;margin-bottom:28px}
+  a{color:var(--accent);text-decoration:none}
+  code{background:#0b1017;border:1px solid var(--line);border-radius:6px;padding:1px 6px;
+    font-family:"JetBrains Mono","SFMono-Regular",Consolas,monospace;font-size:.9em;color:#c9d1d9}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:22px 24px;margin:18px 0}
+  .grid{display:grid;grid-template-columns:1fr 1fr;gap:18px}
+  .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:16px}
+  @media(max-width:820px){.grid,.grid3{grid-template-columns:1fr}}
+  .ok{border-left:4px solid var(--good)}
+  .mid{border-left:4px solid var(--warn)}
+  .no{border-left:4px solid var(--bad)}
+  .tag{display:inline-block;font-size:12.5px;font-weight:600;padding:2px 10px;border-radius:999px;margin-right:8px}
+  .tag.g{background:rgba(63,185,80,.15);color:var(--good);border:1px solid rgba(63,185,80,.4)}
+  .tag.y{background:rgba(210,153,34,.15);color:var(--warn);border:1px solid rgba(210,153,34,.4)}
+  .tag.r{background:rgba(248,81,73,.15);color:var(--bad);border:1px solid rgba(248,81,73,.4)}
+  .tag.b{background:rgba(88,166,255,.15);color:var(--accent);border:1px solid rgba(88,166,255,.4)}
+  .formula{background:#0b1017;border:1px solid var(--line);border-radius:10px;padding:14px 18px;
+    font-family:"JetBrains Mono",Consolas,monospace;font-size:14.5px;color:#d2e2f5;overflow-x:auto;margin:12px 0}
+  .formula .c{color:var(--muted)}
+  .kv{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0}
+  .pill{background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:6px 12px;font-size:13.5px;color:var(--muted)}
+  .pill b{color:var(--ink);font-weight:600}
+  table{width:100%;border-collapse:collapse;margin:14px 0;font-size:14px}
+  th,td{border:1px solid var(--line);padding:9px 11px;text-align:left;vertical-align:top}
+  th{background:var(--panel2);color:var(--cyan);font-weight:600}
+  tr:nth-child(even) td{background:rgba(255,255,255,.015)}
+  .diagram{background:#0b1017;border:1px solid var(--line);border-radius:12px;padding:18px;overflow-x:auto}
+  .diagram pre{font-family:"JetBrains Mono",Consolas,monospace;font-size:13px;line-height:1.5;color:#cdd9e5;margin:0}
+  .note{color:var(--muted);font-size:14px}
+  .num{font-variant-numeric:tabular-nums}
+  ul,ol{margin:8px 0 8px 4px;padding-left:22px}
+  li{margin:6px 0}
+  .lead{font-size:17px;color:#cdd9e5}
+  .hr{height:1px;background:var(--line);margin:34px 0}
+  .flag{font-size:13px;color:var(--muted);border-top:1px dashed var(--line);margin-top:14px;padding-top:10px}
+  .kbd{font-family:monospace;background:#0b1017;border:1px solid var(--line);border-radius:5px;padding:0 5px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <h1>TwoJEPA：用“上层预测未来画面”驱动“下层反推动作”</h1>
+  <div class="sub">方法说明与可行性 / 不可行性分析 · 基于 ThinkJEPA + EgoDex 的一次下游头重构实验</div>
+
+  <p class="lead">
+    <b>一句话概括：</b>把原来“一个 JEPA 预测器直接吐未来轨迹”的模型，拆成两层——
+    <b>上层</b>用已经训练好、被冻结的 ThinkJEPA（VLM 通过 FiLM 注入 JEPA 预测器）负责“根据当前观测预测未来画面（隐状态）”；
+    <b>下层</b>只训练一个小型逆动力学 JEPA：拿到“未来那一帧”，输出“相邻两帧之间的动作残差”，再串起来还原出未来轨迹。
+    目标是回答一个问题：<b>“先想象未来，再由未来反推动作”能不能比“直接回归未来轨迹”更好、或至少同样好？</b>
+  </p>
+
+  <!-- ========================================================= -->
+  <h2>1. 为什么会有这个想法</h2>
+  <div class="grid">
+    <div class="card ok">
+      <span class="tag g">直觉合理</span>
+      <h4>人类是“先想象、再行动”</h4>
+      <p>拿起杯子前，我们脑中先浮现“杯子被拿起后的样子”，再反推出“手要怎么动”。上层 = 想象未来；下层 = 由想象反推动作。这正是 world model / model-based control 的经典叙事。</p>
+    </div>
+    <div class="card ok">
+      <span class="tag g">工程上可复用</span>
+      <h4>上层已经很强，别浪费</h4>
+      <p>已有 ThinkJEPA 预测器在 EgoDex 上验证段 ADE≈<span class="num">0.066</span>、FDE≈<span class="num">0.074</span>。它已经学会“由观测预测未来隐状态”，把它冻结当教师/世界模型，是低成本复用的自然选择。</p>
+    </div>
+    <div class="card ok">
+      <span class="tag g">解耦</span>
+      <h4>前向动力学与逆动力学分开学</h4>
+      <p>前向（状态+动作→下一状态）与逆向（状态+下一状态→动作）是两类不同问题。分开训练可以各自用合适的监督信号：上层用未来帧自监督，下层用真实动作（姿态增量）监督。</p>
+    </div>
+    <div class="card mid">
+      <span class="tag y">已有近亲</span>
+      <h4>LeWAM / LaWAM / VLA-JEPA 的启发</h4>
+      <p>相关工作（随附 PDF：<i>LeWAM</i>）已经表明：在 JEPA 表征空间里同时做“动作生成”和“未来隐状态预测”，比在 VAE 像素空间做更高效。TwoJEPA 把这种思想做成“上下两层”，上层冻结、下层新训。</p>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <h2>2. 方法形式化（落到实现里）</h2>
+
+  <h3>2.1 数据与张量</h3>
+  <div class="kv">
+    <div class="pill">每个样本：<b>32 帧观测</b> + <b>32 帧未来</b></div>
+    <div class="pill">JEPA 每帧隐状态：<b>P=256</b> 个 patch × <b>D=1024</b></div>
+    <div class="pill">姿态（EgoDex）：<b>52</b> 个关节 × 3 维 = <b>156</b></div>
+    <div class="pill">VLM 条件：Qwen3-VL <b>8 层 × 2048</b> 维</div>
+  </div>
+  <p class="note">注意：你在原话里用的“隐状态 256 维、动作 32 维、合起来 288 维”是一个举例（“比如”）。实现中：下层隐状态取 <b>256</b>（把 1024 维冻结投影下来），动作码取 <b>32</b>（正好构成 288 的“决策向量”），再由一个线性“姿态解码器”把 32 维动作码映射成 156 维的关节位置残差。这样既保留了“288 维”的直觉，又能对齐 EgoDex 的真实 52 关节轨迹。</p>
+
+  <h3>2.2 上层（冻结）：ThinkJEPA 的前向世界模型</h3>
+  <p>把观测 32 帧的 JEPA patch 特征 <code>x_ctx</code> 送进 <code>CortexGuidedVideoPredictor</code>（12 层、384 维、6 头），VLM 的多层特征经过一个“四路融合”的 FiLM 注入到每一层：</p>
+  <div class="formula">
+    sig = [ s_old , s_new , |s_old − s_new| , s_old ⊙ s_new ]      <span class="c"># VLM 老/新 token 摘要</span>
+    (γ, β) = MLP(sig)                                              <span class="c"># 每层一组尺度/平移</span>
+    h_{l+1} = Block_l( h_l · (1 + tanh(g_l)·γ_l) + tanh(g_l)·β_l )
+  </div>
+  <p>输出未来 32 帧的 <b>预测隐状态</b> <code>y_future ∈ R^{32×256×1024}</code>。<b>训练 TwoJEPA 时这一层完全冻结</b>，只当作“未来画面的生成器”。</p>
+
+  <div class="diagram">
+<pre>
+ 观测 32 帧 ──► V-JEPA 编码(缓存) ──► [B,32,256,1024]
+                                         │
+                      上层(冻结) ThinkJEPA 预测器  ◄── VLM 通过 FiLM 注入
+                                         │
+                                         ▼
+                              未来 32 帧预测隐状态 y_future
+                                         │  (每个 future 帧做 patch 均值池化 + 冻结投影 1024→256)
+                                         ▼
+             ┌──────────── 下层(可训练) 逆动力学 JEPA ────────────┐
+             │  状态: h_t (256)   条件/未来帧: g_t (256)          │
+             │  FiLM: [h_t, g_t, |h_t−g_t|, h_t⊙g_t] → γ,β        │
+             │  输出: [ ĥ_{t+1} (256) ,  â_t (32) ]  = 288 维     │
+             │  姿态解码: â_t ─(Linear 32→156)─► Δp̂_t             │
+             └───────────────────────────────────────────────────┘
+                                         │
+           p̂_t = p̂_{t-1} + Δp̂_t  (残差累加，起点为最后一帧观测姿态)
+                                         │
+                                         ▼
+                              预测的未来 52 关节轨迹 → ADE/FDE
+</pre>
+  </div>
+
+  <h3>2.3 下层（新训）：逆动力学 + 残差动作</h3>
+  <p>对每一对相邻帧 <code>(t-1 → t)</code>，下层拿到两个东西：</p>
+  <ul>
+    <li><b>当前状态</b> <code>h_{t-1}</code>：上一帧隐状态（在观测段是真实的，在预测段是下层自己滚出来的）；</li>
+    <li><b>未来那一帧</b> <code>g_t</code>：目标帧的隐状态（训练时是真实/上层预测，注入方式与上层 VLM 完全相同的 FiLM）。</li>
+  </ul>
+  <p>输出两个量（<b>这正是“288 维”</b>）：</p>
+  <div class="formula">
+    [ ĥ_t , â_t ] = Predictor( h_{t-1} ; FiLM(h_{t-1}, g_t) ),   <span class="c">ĥ_t∈R^256, â_t∈R^32</span>
+    Δp̂_t = W · â_t ,                                              <span class="c">W: R^32 → R^156</span>
+    p̂_t = p̂_{t-1} + Δp̂_t ,                                       <span class="c">动作是残差，累加到上一帧姿态</span>
+  </div>
+  <p><b>空间感知的动作通路（关键实现）。</b>上一版对 256 个 patch 只做均值池化，丢掉了“手在画面哪里”，导致归一化动作损失卡在基线 ≈1.0（等价于“永远预测 0 动作”）。现改为：用<b>冻结的 patch 级投影</b>（1024→64）把每个 patch 映射到 64 维，reshape 成 16×16 网格后<b>自适应平均池化到 4×4 粗网格</b>；动作头同时看“未来帧的 4×4 网格”与“未来−前一帧的网格差分（运动线索）”。隐状态的 256 维均值表示与冻结投影保持不变，输出仍是 <b>256+32=288</b>。</p>
+  <div class="formula">
+    <span class="c"># 冻结：patch_proj(1024→64)，safe，无需防塌缩（只喂动作头）</span>
+    S_future = Grid4x4( patch_proj( z_future ) )        <span class="c">∈ R^{1024}</span>
+    S_prev   = Grid4x4( patch_proj( z_prev   ) )        <span class="c">∈ R^{1024}</span>
+    â_t = MLP( [ x_t(256) , S_future , S_future − S_prev ] )   <span class="c">→ 32</span>
+  </div>
+
+  <h3>2.4 两阶段训练（冻结骨架）</h3>
+  <table>
+    <tr><th>阶段</th><th>用什么当“未来帧”</th><th>监督</th><th>目的</th></tr>
+    <tr>
+      <td><b>阶段一</b>（前 10 epoch）</td>
+      <td>观测窗内的<b>真实</b>相邻帧</td>
+      <td>真实下一帧隐状态 + 真实姿态增量</td>
+      <td>先把“相邻变化 + 动作残差”的逆动力学学稳（相当于自监督热身）。</td>
+    </tr>
+    <tr>
+      <td><b>阶段二</b>（后 30 epoch）</td>
+      <td>上层 <b>thinkjepa 预测</b>的未来 32 帧</td>
+      <td>真实未来隐状态 + 真实姿态增量</td>
+      <td>把下层接到真实推理链路：上层想象 → 下层反推动作 → 残差累加成轨迹。全程冻结上层与 V-JEPA。</td>
+    </tr>
+  </table>
+
+  <h3>2.5 损失函数</h3>
+  <div class="formula">
+    L<sub>hidden</sub> = MSE( ĥ_t , P(h<sub>t</sub><sup>GT</sup>) ) / E‖P(h<sup>GT</sup>)‖²
+    L<sub>action</sub> = MSE( Δp̂_t , Δp<sub>t</sub><sup>GT</sup> ) / E‖Δp<sup>GT</sup>‖²
+    L = λ_h · L<sub>hidden</sub> + λ_a · L<sub>action</sub>          <span class="c">(λ_h=λ_a=1)</span>
+  </div>
+  <p class="note"><b>为什么要除以“目标能量”？</b> 实测：隐状态目标的量级 ‖·‖≈<span class="num">29</span>（MSE~<span class="num">841</span>），而姿态增量的量级≈<span class="num">0.004 m</span>（MSE~<span class="num">8.5×10⁻⁵</span>），两者相差约 <b>10⁷ 倍</b>。直接相加，动作项会被完全淹没。做尺度归一化后两项都是 O(1)，Adam 才能同时优化“预测状态”和“反推动作”。</p>
+  <p class="note"><b>抗塌缩：</b>下层隐状态用的是一个<b>冻结的正交随机投影</b>（1024→256），预测目标也是同一投影作用于真实未来帧。投影不可训练，因此模型无法通过“把编码器学塌”来作弊——这是冻结编码器场景下最省事的 JEPA 防塌缩手段。</p>
+
+  <!-- ========================================================= -->
+  <h2>3. 为什么它<b>可行</b>（逻辑链）</h2>
+
+  <div class="card ok">
+    <h4>3.1 逆动力学问题本身是“良定义”的</h4>
+    <p>给定“当前观测”和“下一帧观测”，至少约束了动作的<b>必要条件</b>：手必须移动到画面里那个位置。把动作参数化为“关节位置增量 Δp”，并用真实 Δp 监督，是一个标准的监督学习问题，不存在无解——只要有足够数据，泛化误差可由统计学习理论保证上界。</p>
+  </div>
+
+  <div class="card ok">
+    <h4>3.2 动作以“残差 + 上一帧姿态”表达，天然稳定</h4>
+    <p>每步只预测很小的增量 Δp（毫米级），再由 <code>p̂_t = p̂_{t-1} + Δp̂_t</code> 累加。相比直接回归绝对坐标，残差参数化的输出尺度小、方差低，网络更容易拟合；同时“上一帧姿态”把大部分运动学先验免费送给了模型。</p>
+  </div>
+
+  <div class="card ok">
+    <h4>3.3 上层是“强的未来生成器”，且已在本数据上验证</h4>
+    <p>冻结的上层在验证集上已经把未来隐状态的余弦距离压到约 <span class="num">0.35</span>，说明它抓到了相当一部分未来结构。下层只需要“读懂”上层想象出来的未来帧，而不必自己从头建模动力学——这是“站在巨人的肩膀上”。</p>
+  </div>
+
+  <div class="card ok">
+    <h4>3.4 FiLM 注入与上层同构，表达力足够</h4>
+    <p>下层用与上层完全一致的“四路融合”FiLM（当前+未来+差+积），相当于把“我现在在哪 / 我要去的下一帧长什么样 / 二者差异”显式喂给每一层。这种条件调制在视觉条件和控制中都已被广泛验证（AdaIN/FiLM 系列），足以表达“由未来反推动作”。</p>
+  </div>
+
+  <div class="card ok">
+    <h4>3.5 两阶段课程，缓解“分布错配”</h4>
+    <p>先在真实相邻帧上学（输入干净、目标可靠），再切到上层预测帧上微调。这类似 teacher forcing → 自由滚动的课程学习，能显著降低“一开始就喂噪声预测导致学不动”的风险。</p>
+  </div>
+
+  <!-- ========================================================= -->
+  <h2>4. 为什么它可能<b>不可行 / 会翻车</b>（逐条风险）</h2>
+
+  <div class="grid">
+    <div class="card no">
+      <span class="tag r">致命风险</span>
+      <h4>4.1 上层预测的“未来”并不像素级准确</h4>
+      <p>上层预测的是<b>隐状态</b>，余弦距离仍有 ~0.35，且 EgoDex 手部运动只有几十像素。下层若把“预测画面”当成“真实目标画面”，会系统性地反推出<b>错误动作</b>——误差不是随机噪声，而是有结构的偏差。这是本方法最大的隐患。</p>
+    </div>
+    <div class="card no">
+      <span class="tag r">致命风险</span>
+      <h4>4.2 逆动力学可能“欠定”</h4>
+      <p>很多不同动作会产生几乎相同的下一帧（例如手悬停不动时，画面几乎不变，但动作仍可能微调）。单帧视觉差异无法唯一确定动作；把 32 步串起来会让这种歧义在长时序上累积成漂移。</p>
+    </div>
+    <div class="card no">
+      <span class="tag r">严重风险</span>
+      <h4>4.3 自由滚动会“误差雪崩”</h4>
+      <p>阶段二里 <code>h_t = ĥ_t</code> 是下层自己的预测，不是真实值。一旦某一步偏了，下一步的条件就跟着偏，32 步复合误差可能指数增长。需要监控 per-step hidden loss 是否随 t 增大而爆炸。</p>
+    </div>
+    <div class="card mid">
+      <span class="tag y">方法风险</span>
+      <h4>4.4 32 维动作瓶颈</h4>
+      <p>把 156 维关节增量压进 32 维再线性解码，是<b>有损压缩</b>。若 52 关节的运动不落在 32 维线性子空间里，ADT 上界会受限。可对比 <code>--twojepa_action_dim 156</code>（直出）看差距。</p>
+    </div>
+    <div class="card mid">
+      <span class="tag y">已缓解</span>
+      <h4>4.5 均值池化的空间信息丢失</h4>
+      <p>最初下层对 256 个 patch 只做均值池化，丢掉“手在画面哪里”，动作损失卡在基线 ≈1.0。现已加入<b>冻结 patch 级投影 + 4×4 粗网格 + 前后帧网格差分</b>的空间动作通路，实测归一化动作损失在 ~50 步内从 2.5 降到 &lt;1.0，说明运动信号被学到。若仍不足，可进一步换可训练注意力池化 / 更细网格。</p>
+    </div>
+    <div class="card mid">
+      <span class="tag y">评测风险</span>
+      <h4>4.6 评测指标与目标不完全一致</h4>
+      <p>我们在世界坐标下算 52 关节的 ADE/FDE；动作是在相机坐标下预测残差再反投影。相机外参被固定为最后一帧观测值，长时间尺度上会有投影偏差，可能掩盖/放大真实动作误差。</p>
+    </div>
+    <div class="card mid">
+      <span class="tag y">数据风险</span>
+      <h4>4.7 EgoDex 只有第一视角手部</h4>
+      <p>大量帧手几乎不动（姿态增量中位数仅 <span class="num">0.37 mm</span>），动作信号非常稀疏。模型容易学成“永远输出 0 动作”的平凡解（此时 a_loss≈1，因为被归一化成“零预测”的基线）。需要看 a_loss 是否真的显著低于 1。</p>
+    </div>
+    <div class="card mid">
+      <span class="tag y">工程风险</span>
+      <h4>4.8 上层是“为轨迹训练”的，不是为“画面向量”训练的</h4>
+      <p>上层预测器的训练目标是轨迹相关的隐状态回归，其预测未必是“最适合反推动作”的表征。理想情况下，上层应该在“动作可辨识”的方向上更准——这需要更深入的联合设计，而不是简单冻结。</p>
+    </div>
+  </div>
+
+  <!-- ========================================================= -->
+  <h2>5. 一张图看懂“什么时候成立”</h2>
+  <div class="card">
+    <p>把 TwoJEPA 的成败写成一句不等式：</p>
+    <div class="formula">
+      <span class="c"># 下层通过“未来帧”拿到动作信息，但未来帧本身有误差 ε</span>
+      动作可辨识增益  >  预测误差 ε 在动作空间上的放大  +  自由滚动的累积漂移
+    </div>
+    <ul>
+      <li><b>成立</b>：运动明显（画面变化大）、上层预测准、步长短 → 反推动作 ≈ 直接监督，且更可解释。</li>
+      <li><b>不成立</b>：大量静止帧、上层预测偏、32 步长滚 → 下层要么输出“平均动作”，要么误差雪崩。</li>
+    </ul>
+    <p class="note">因此一个<b>务实的预期</b>是：TwoJEPA 的 ADE 未必能超过原 ThinkJEPA 头（0.066），但它的价值在于（1）结构可解释（想象→反推），（2）动作空间显式建模，（3）为后续“用预测未来做规划/纠错”留了接口。如果 ADE 打平或略差但动作可解释性/鲁棒性更好，也是一次有价值的阴性/阳性结果。</p>
+  </div>
+
+  <!-- ========================================================= -->
+  <h2>6. 本次实验的具体配置</h2>
+  <div class="grid3">
+    <div class="card">
+      <h4>数据</h4>
+      <p class="note">EgoDex 因果缓存：train 1861 / test 139；32 观测 + 32 未来；tubelet=2、patch=16、每帧 256 token。</p>
+    </div>
+    <div class="card">
+      <h4>模型</h4>
+      <p class="note">上层冻结（best ckpt, ep161, ADE 0.066）；下层 4 层 FiLM 残差 MLP + 冻结 patch 投影与 4×4 空间动作通路；隐藏 256、动作码 32、姿态 156。</p>
+    </div>
+    <div class="card">
+      <h4>训练</h4>
+      <p class="note">4×GPU(0,1,2,7)，batch 4/卡 + grad-accum 4（全局 64），4 workers，AdamW lr=1e-3，clip=1.0，AMP；阶段一 10 epoch + 阶段二 30 epoch；实测约 2 分钟/epoch。</p>
+    </div>
+  </div>
+  <p class="note">复现命令：<code>GPU_LIST=0,1,2,7 bash /mnt/d/syl/twojepa/run_twojepa.sh</code>；产物在 <code>/mnt/d/syl/twojepa/runs/twojepa_4gpu_b0b1b2b7_seed42/</code>（<code>ckpt_best.pt</code>、<code>metrics.json</code>、<code>validation_results.md</code>）。</p>
+
+  <!-- ========================================================= -->
+  <h2>7. 如何判断这个想法到底行不行（判据）</h2>
+  <table>
+    <tr><th>观察量</th><th>健康信号</th><th>危险信号</th><th>含义</th></tr>
+    <tr><td>val ADE / FDE</td><td>单调下降并稳定</td><td>不降或在 ~0.2 平台</td><td>下层是否真的学会反推动作</td></tr>
+    <tr><td>a_loss（归一化）</td><td>明显 &lt; 1 且持续降</td><td>卡在 ≈1</td><td>≈1 等价于“永远预测 0 动作”的平凡解</td></tr>
+    <tr><td>h_loss（归一化）</td><td>明显 &lt; 1</td><td>≈1 或发散</td><td>≈1 等价于“状态不滚动/预测为零”</td></tr>
+    <tr><td>per-step 误差随 t</td><td>缓慢增长</td><td>指数爆炸</td><td>自由滚动是否误差雪崩</td></tr>
+    <tr><td>阶段一→二 的掉点</td><td>小幅回落再恢复</td><td>大幅掉点不恢复</td><td>对“预测未来帧”的域偏移有多敏感</td></tr>
+    <tr><td>对比 <code>action_dim=156</code></td><td>与 32 维接近</td><td>32 维明显更差</td><td>动作码瓶颈是否成为上限</td></tr>
+  </table>
+
+  <!-- ========================================================= -->
+  <h2>8. 结论（先验判断）</h2>
+  <div class="grid">
+    <div class="card ok">
+      <h4><span class="tag g">可行</span>在“有运动、可辨识”的片段上</h4>
+      <p>当手部运动明显、上层预测未来较准时，TwoJEPA 的“想象→反推”链路可以工作，且在结构上比直接回归更可解释。冻结上层 + 小下层头也使训练便宜、可复用。</p>
+    </div>
+    <div class="card no">
+      <h4><span class="tag r">高风险</span>在“静止、长时、预测有偏”时</h4>
+      <p>逆动力学欠定 + 上层预测的结构性偏差 + 32 步自由滚动，三者叠加最容易让模型退化成“输出平均动作”。这解释了为什么 EgoDex 上很可能看到：验证集动作“看起来差不多”，但 ADE 难以超过原始头。</p>
+    </div>
+  </div>
+  <p class="lead" style="margin-top:22px">
+    <b>一句话总结：</b>TwoJEPA 不是一个“稳赢”的结构，而是一个<b>可解释性更好、能暴露逆动力学真实难度</b>的结构。它能跑通、能训练、能给出 ADE/FDE；但它是否优于原头，取决于“上层预测的未来是否足够可分”以及“动作是否被充分约束”。本次训练的真正价值，是把这两个条件量化出来。
+  </p>
+
+  <div class="flag">
+    实现与代码：<code>/mnt/d/syl/twojepa</code>（基于 ThinkJEPA release；新增 <code>cache_train/twojepa_head.py</code>，在 <code>cache_train/thinker_train.py</code> 中以 <code>--twojepa</code> 分支接入；两阶段/冻结/损失均为下游头改动）。下方数字为设计期实测统计：JEPA 池化特征范数≈29、姿态增量中位数≈0.37 mm、RMS² 比≈10⁷。
+  </div>
+
+</div>
+</body>
+</html>
